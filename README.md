@@ -28,13 +28,33 @@ qllm-workflow
 
 默认使用内置输入和模型响应，运行时无需模型服务。示例先接收「甲做盘点花 5 元」，发现其余成本缺失，发出追问。回复在补齐价格时将 5 元改为 3 元，最后输出 `status=ready`、`draft_revision=2` 和 `validated_revision=2`。
 
-## 连接本地 Qwen 服务
+## 在自己的机器上部署 Qwen
+
+上面的快速演示使用内置响应。想体验真实的模型调用，请在自己的机器上启动推理服务。下面以 [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B) 为例。模型可以按显存调整，服务需要支持 Chat Completions 原生工具调用。
+
+**1. 安装推理服务。** 在带兼容 GPU 的 Linux 环境中，按 [vLLM GPU 安装指南](https://docs.vllm.ai/en/latest/getting_started/installation/gpu/) 安装 vLLM。Windows 用户可以在支持 GPU 的 WSL2 环境中执行以下命令。建议在单独的 Python 环境安装 vLLM。
+
+**2. 启动模型。** 在第一个终端运行以下命令。首次启动会下载模型权重。端口 `8000` 可换成你机器上的可用端口。`qwen-local` 是本次启动指定的服务模型名。工具调用参数见 [vLLM 工具调用文档](https://docs.vllm.ai/en/latest/features/tool_calling/)。
 
 ```bash
-qllm-workflow --api-url http://127.0.0.1:8001/v1/chat/completions --model qwen3-32b-awq
+vllm serve Qwen/Qwen3-4B \
+  --served-model-name qwen-local \
+  --host 127.0.0.1 --port 8000 \
+  --max-model-len 4096 \
+  --enable-auto-tool-choice --tool-call-parser hermes
 ```
 
-服务需支持 Chat Completions 原生工具调用，比如开启 Qwen 工具解析的 vLLM。可以用 `--input` 替换第一条用户消息。演示业务限定为普通人员分配，要求提供完整的人员与任务成本表，成本以非负整数元输入。示例的证据规则识别「花 5 元」「成本为 5 元」「改为 3 元」等形式。
+**3. 运行 Agent。** 等模型启动后，在同一台机器的另一个终端进入本仓库目录。这里的 `API_BASE_URL` 和 `MODEL_NAME` 都对应你刚启动的服务。如果更改了服务端口或模型名，下方也要同步修改。
+
+```bash
+python -m pip install -e .
+API_BASE_URL="http://localhost:8000"
+MODEL_NAME="qwen-local"
+curl -fsS "${API_BASE_URL}/v1/models"
+qllm-workflow --api-url "${API_BASE_URL}/v1/chat/completions" --model "$MODEL_NAME"
+```
+
+可以用 `--input` 替换第一条用户消息。请提供人员、任务和以非负整数元计的成本。演示会追问缺失的成本项。示例证据规则识别「花 5 元」「成本为 5 元」「改为 3 元」等表达。
 
 ## 源码入口
 
